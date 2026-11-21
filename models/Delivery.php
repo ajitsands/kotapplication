@@ -330,14 +330,14 @@ class Delivery extends Model {
             // Update bill if exists
             if (!empty($d['bill_id']) && $isCod) {
                 if ($method === 'qr_pay') {
-                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'qr_pay', qr_amount = ?, cash_amount = 0, card_amount = 0, created_at = NOW() WHERE id = ?");
-                    $stmtBill->execute([$qrCollected, (int)$d['bill_id']]);
+                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'qr_pay', qr_amount = ?, cash_amount = 0, card_amount = 0, cashier_id = COALESCE(cashier_id, ?), created_at = NOW() WHERE id = ?");
+                    $stmtBill->execute([$qrCollected, (int)$driverId, (int)$d['bill_id']]);
                 } elseif ($method === 'card') {
-                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'card', card_amount = ?, cash_amount = 0, qr_amount = 0, created_at = NOW() WHERE id = ?");
-                    $stmtBill->execute([$cardCollected, (int)$d['bill_id']]);
+                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'card', card_amount = ?, cash_amount = 0, qr_amount = 0, cashier_id = COALESCE(cashier_id, ?), created_at = NOW() WHERE id = ?");
+                    $stmtBill->execute([$cardCollected, (int)$driverId, (int)$d['bill_id']]);
                 } elseif ($method === 'split') {
-                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'split', cash_amount = ?, qr_amount = ?, card_amount = ?, created_at = NOW() WHERE id = ?");
-                    $stmtBill->execute([$cashCollected, $qrCollected, $cardCollected, (int)$d['bill_id']]);
+                    $stmtBill = $this->db->prepare("UPDATE bills SET status = 'paid', payment_method = 'split', cash_amount = ?, qr_amount = ?, card_amount = ?, cashier_id = COALESCE(cashier_id, ?), created_at = NOW() WHERE id = ?");
+                    $stmtBill->execute([$cashCollected, $qrCollected, $cardCollected, (int)$driverId, (int)$d['bill_id']]);
                 }
             }
 

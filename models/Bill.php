@@ -491,7 +491,7 @@ class Bill extends Model {
         // Query to get summary per cashier in date/datetime range
         $sql = "SELECT 
                     b.cashier_id,
-                    u.name as cashier_name,
+                    COALESCE(u.name, 'Staff') as cashier_name,
                     COUNT(b.id) as total_bills,
                     COALESCE(SUM(CASE WHEN b.payment_method = 'split' THEN b.cash_amount WHEN b.payment_method = 'cash' THEN b.grand_total ELSE 0 END), 0) as cash_total,
                     COALESCE(SUM(CASE WHEN b.payment_method = 'split' THEN b.card_amount WHEN b.payment_method = 'card' THEN b.grand_total ELSE 0 END), 0) as card_total,
@@ -499,9 +499,9 @@ class Bill extends Model {
                     COALESCE(SUM(CASE WHEN b.payment_method = 'split' THEN b.online_amount WHEN b.payment_method = 'online' THEN b.grand_total ELSE 0 END), 0) as online_total,
                     COALESCE(SUM(b.grand_total), 0) as grand_total
                 FROM bills b
-                JOIN users u ON b.cashier_id = u.id
+                LEFT JOIN users u ON b.cashier_id = u.id
                 WHERE b.status = 'paid' AND b.created_at BETWEEN ? AND ?
-                GROUP BY b.cashier_id";
+                GROUP BY b.cashier_id, COALESCE(u.name, 'Staff')";
                 
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$startBound, $endBound]);
