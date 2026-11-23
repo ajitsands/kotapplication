@@ -1806,9 +1806,19 @@
             </div>
 
             <!-- Customer Directory Card -->
-            <h1 class="screen-title" style="margin-top: 45px;">
-                👥 Registered Customers (Loyalty Directory)
-            </h1>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 45px; margin-bottom: 14px;">
+                <h1 class="screen-title" style="margin: 0;">
+                    👥 Registered Customers (Loyalty Directory)
+                </h1>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <button type="button" onclick="exportCounterCustomersExcel()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #059669; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(5,150,105,0.3);">
+                        <span>📥</span> Export to Excel (.xlsx)
+                    </button>
+                    <button type="button" onclick="exportCounterCustomersVcard()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #6366f1; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(99,102,241,0.3);">
+                        <span>📇</span> Export Business Cards (.vcf)
+                    </button>
+                </div>
+            </div>
 
             <div class="panel-card" style="margin-bottom: 25px;">
                 <div style="overflow-x: auto;">
@@ -3512,6 +3522,7 @@
                     }
 
                     const tbody = document.getElementById('customers-table-body');
+                    window.counterCustomersData = data.customers || [];
                     if (data.customers && data.customers.length > 0) {
                         let html = '';
                         data.customers.forEach(c => {
@@ -3550,6 +3561,42 @@
                     });
                 })
                 .catch(err => console.error('Error fetching customers list:', err));
+        }
+
+        function exportCounterCustomersExcel() {
+            const rows = window.counterCustomersData || [];
+            if (!rows.length) {
+                Swal.fire('No Data', 'No registered customers found to export.', 'warning');
+                return;
+            }
+            const dec = window.PRICE_DECIMALS || 3;
+            const wsData = [
+                ['REGISTERED CUSTOMERS (LOYALTY DIRECTORY)'],
+                ['Generated At:', new Date().toLocaleString()],
+                ['Total Customers:', rows.length],
+                [],
+                ['Customer Name', 'Mobile Number', 'Gender', 'Total Visits', 'Total Spent (' + currencyCode + ')', 'Total Discount (' + currencyCode + ')', 'Signup Date']
+            ];
+            rows.forEach(c => {
+                wsData.push([
+                    c.name || '',
+                    c.mobile || '',
+                    c.gender || 'Not Specified',
+                    parseInt(c.visit_count || 0, 10),
+                    parseFloat(c.total_spent || 0).toFixed(dec),
+                    parseFloat(c.total_discount || 0).toFixed(dec),
+                    c.created_at ? new Date(c.created_at).toLocaleDateString() : ''
+                ]);
+            });
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            ws['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 16 }];
+            XLSX.utils.book_append_sheet(wb, ws, 'Customers');
+            XLSX.writeFile(wb, `Registered_Customers_${new Date().toISOString().slice(0,10)}.xlsx`);
+        }
+
+        function exportCounterCustomersVcard() {
+            window.location.href = basePath + '/customers/export-vcard';
         }
 
         <?php if (!$pendingApproval): ?>

@@ -1947,7 +1947,17 @@
         <!-- Customers Tab -->
         <div id="customers" class="tab-content">
             <div class="panel-card">
-                <h2 class="panel-title">👥 Customer Loyalty Directory & Insights</h2>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <h2 class="panel-title" style="margin: 0;">👥 Customer Loyalty Directory & Insights</h2>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button type="button" onclick="exportAdminCustomersExcel()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #059669; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(5,150,105,0.3);">
+                            <span>📥</span> Export to Excel (.xlsx)
+                        </button>
+                        <button type="button" onclick="exportAdminCustomersVcard()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #6366f1; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(99,102,241,0.3);">
+                            <span>📇</span> Export Business Cards (.vcf)
+                        </button>
+                    </div>
+                </div>
                 <div style="overflow-x: auto; margin-top: 15px;">
                     <table id="admin-customers-table">
                         <thead>
@@ -1959,11 +1969,12 @@
                                 <th style="text-align: right; width: 160px;">Total Amount Spent</th>
                                 <th style="text-align: right; width: 160px;">Total Discount</th>
                                 <th style="text-align: right; width: 160px;">Signup Date</th>
+                                <th style="text-align: center; width: 140px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="admin-customers-table-body">
                             <tr>
-                                <td colspan="7" style="text-align: center; padding: 30px; color: var(--text-muted);">Loading customer directory...</td>
+                                <td colspan="8" style="text-align: center; padding: 30px; color: var(--text-muted);">Loading customer directory...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2931,6 +2942,7 @@
 
                     const tbody = document.getElementById('admin-customers-table-body');
                     tbody.innerHTML = '';
+                    window.adminCustomersData = data.customers || [];
 
                     if (data.customers && data.customers.length > 0) {
                         let html = '';
@@ -2949,6 +2961,10 @@
                                     <td style="padding: 12px 15px; text-align:right; font-weight:700; color:var(--accent-green);" class="price-text">${spent} ${cur}</td>
                                     <td style="padding: 12px 15px; text-align:right; font-weight:700; color:var(--accent-red);" class="price-text">${discount} ${cur}</td>
                                     <td style="padding: 12px 15px; text-align:right; color:var(--text-muted); font-size:13px;">${dateStr}</td>
+                                    <td style="padding: 12px 15px; text-align:center; white-space:nowrap;">
+                                        <button type="button" onclick="editAdminCustomer(${c.id})" style="background: rgba(99,102,241,0.14); color: #818cf8; border: 1px solid rgba(99,102,241,0.35); padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer; margin-right: 4px;">Edit</button>
+                                        <button type="button" onclick="deleteAdminCustomer(${c.id})" style="background: rgba(239,68,68,0.14); color: #ef4444; border: 1px solid rgba(239,68,68,0.35); padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;">Delete</button>
+                                    </td>
                                 </tr>
                             `;
                         });
@@ -2960,6 +2976,7 @@
                         order: [[4, 'desc']], // sort by total amount spent desc by default
                         pageLength: 10,
                         destroy: true,
+                        columnDefs: [{ orderable: false, targets: 7 }],
                         dom: '<"dt-header"f>rt<"dt-footer"ip>',
                         language: {
                             search: "",
@@ -2969,6 +2986,140 @@
                     });
                 })
                 .catch(err => console.error('Error fetching customers list:', err));
+        }
+
+        function editAdminCustomer(id) {
+            const cust = (window.adminCustomersData || []).find(c => parseInt(c.id, 10) === parseInt(id, 10));
+            if (!cust) return;
+            const isLight = document.body.classList.contains('light-theme');
+            Swal.fire({
+                title: 'Edit Customer',
+                html: `
+                    <div style="text-align:left; display:flex; flex-direction:column; gap:10px;">
+                        <div>
+                            <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Customer Name *</label>
+                            <input id="swal-cust-name" class="swal2-input" style="margin:0; width:100%;" value="${escapeHtmlAdmin(cust.name)}">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Mobile Number *</label>
+                            <input id="swal-cust-mobile" class="swal2-input" style="margin:0; width:100%;" value="${escapeHtmlAdmin(cust.mobile)}">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Gender</label>
+                            <select id="swal-cust-gender" class="swal2-select" style="margin:0; width:100%;">
+                                <option value="" ${!cust.gender ? 'selected' : ''}>Not Specified</option>
+                                <option value="Male" ${cust.gender === 'Male' ? 'selected' : ''}>Male</option>
+                                <option value="Female" ${cust.gender === 'Female' ? 'selected' : ''}>Female</option>
+                                <option value="Other" ${cust.gender === 'Other' ? 'selected' : ''}>Other</option>
+                            </select>
+                        </div>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: 'Save Changes',
+                confirmButtonColor: '#6366f1',
+                background: isLight ? '#fff' : '#111827',
+                color: isLight ? '#1f2937' : '#f3f4f6',
+                preConfirm: () => {
+                    const name = document.getElementById('swal-cust-name').value.trim();
+                    const mobile = document.getElementById('swal-cust-mobile').value.trim();
+                    const gender = document.getElementById('swal-cust-gender').value;
+                    if (!name || !mobile) {
+                        Swal.showValidationMessage('Name and Mobile Number are required.');
+                        return false;
+                    }
+                    return { name, mobile, gender };
+                }
+            }).then(result => {
+                if (!result.isConfirmed) return;
+                const basePath = window.location.pathname.endsWith('/') ? window.location.pathname.slice(0, -1) : window.location.pathname;
+                const rootPath = basePath.replace(/\/admin$/, '');
+                fetch(rootPath + '/admin/customers/update/' + id, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(result.value)
+                })
+                .then(r => r.json())
+                .then(res => {
+                    if (res.success) {
+                        fetchAdminCustomers();
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Customer updated', showConfirmButton: false, timer: 2000 });
+                    } else {
+                        Swal.fire('Error', res.error || 'Could not update customer', 'error');
+                    }
+                })
+                .catch(() => Swal.fire('Error', 'Network error', 'error'));
+            });
+        }
+
+        function deleteAdminCustomer(id) {
+            const cust = (window.adminCustomersData || []).find(c => parseInt(c.id, 10) === parseInt(id, 10));
+            const label = cust ? cust.name : ('#' + id);
+            const isLight = document.body.classList.contains('light-theme');
+            Swal.fire({
+                title: 'Delete Customer?',
+                text: `Remove "${label}" from Registered Customers? Past bills will remain intact.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ef4444',
+                confirmButtonText: 'Yes, Delete',
+                background: isLight ? '#fff' : '#111827',
+                color: isLight ? '#1f2937' : '#f3f4f6'
+            }).then(result => {
+                if (!result.isConfirmed) return;
+                const basePath = window.location.pathname.endsWith('/') ? window.location.pathname.slice(0, -1) : window.location.pathname;
+                const rootPath = basePath.replace(/\/admin$/, '');
+                fetch(rootPath + '/admin/customers/delete/' + id, { method: 'POST' })
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res.success) {
+                            fetchAdminCustomers();
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Customer deleted', showConfirmButton: false, timer: 2000 });
+                        } else {
+                            Swal.fire('Error', res.error || 'Could not delete customer', 'error');
+                        }
+                    })
+                    .catch(() => Swal.fire('Error', 'Network error', 'error'));
+            });
+        }
+
+        function exportAdminCustomersExcel() {
+            const rows = window.adminCustomersData || [];
+            if (!rows.length) {
+                Swal.fire('No Data', 'No registered customers found to export.', 'warning');
+                return;
+            }
+            const cur = '<?= htmlspecialchars($settings['currency_code']) ?>';
+            const dec = window.PRICE_DECIMALS || 3;
+            const wsData = [
+                ['REGISTERED CUSTOMERS (LOYALTY DIRECTORY)'],
+                ['Generated At:', new Date().toLocaleString()],
+                ['Total Customers:', rows.length],
+                [],
+                ['Customer Name', 'Mobile Number', 'Gender', 'Total Visits', 'Total Spent (' + cur + ')', 'Total Discount (' + cur + ')', 'Signup Date']
+            ];
+            rows.forEach(c => {
+                wsData.push([
+                    c.name || '',
+                    c.mobile || '',
+                    c.gender || 'Not Specified',
+                    parseInt(c.visit_count || 0, 10),
+                    parseFloat(c.total_spent || 0).toFixed(dec),
+                    parseFloat(c.total_discount || 0).toFixed(dec),
+                    c.created_at ? new Date(c.created_at).toLocaleDateString() : ''
+                ]);
+            });
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            ws['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 16 }];
+            XLSX.utils.book_append_sheet(wb, ws, 'Customers');
+            XLSX.writeFile(wb, `Registered_Customers_${new Date().toISOString().slice(0,10)}.xlsx`);
+        }
+
+        function exportAdminCustomersVcard() {
+            const basePath = window.location.pathname.endsWith('/') ? window.location.pathname.slice(0, -1) : window.location.pathname;
+            const rootPath = basePath.replace(/\/admin$/, '');
+            window.location.href = rootPath + '/customers/export-vcard';
         }
 
         function escapeHtmlAdmin(str) {

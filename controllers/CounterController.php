@@ -564,9 +564,76 @@ class CounterController extends Controller {
     }
 
     public function customersList() {
+        $this->requireAuth('counter');
         $billModel = new Bill();
         $customers = $billModel->getCustomersList();
         $this->json(['customers' => $customers]);
+    }
+
+    public function updateCustomer($params) {
+        $this->requireAuth('admin');
+        $id = (int)($params['id'] ?? 0);
+        $data = $this->getJsonInput();
+        if (empty($data)) {
+            $data = $_POST;
+        }
+        $billModel = new Bill();
+        $res = $billModel->updateCustomer(
+            $id,
+            $data['name'] ?? '',
+            $data['mobile'] ?? '',
+            $data['gender'] ?? ''
+        );
+        $this->json($res, $res['success'] ? 200 : 400);
+    }
+
+    public function deleteCustomer($params) {
+        $this->requireAuth('admin');
+        $id = (int)($params['id'] ?? 0);
+        $billModel = new Bill();
+        $ok = $billModel->deleteCustomer($id);
+        $this->json(['success' => $ok, 'error' => $ok ? null : 'Customer not found or could not be deleted.'], $ok ? 200 : 400);
+    }
+
+    public function exportCustomersVcard() {
+        $this->requireAuth('counter');
+        $billModel = new Bill();
+        $customers = $billModel->getCustomersList();
+
+        $filename = 'Customers_Business_Cards_' . date('Y-m-d') . '.vcf';
+        header('Content-Type: text/vcard; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $escVcard = function($val) {
+            $val = str_replace(["\\", "\r\n", "\r", "\n", ";", ","], ["\\\\", "\\n", "\\n", "\\n", "\\;", "\\,"], (string)$val);
+            return trim($val);
+        };
+
+        $out = '';
+        foreach ($customers as $c) {
+            $name = trim((string)($c['name'] ?? ''));
+            $mobile = trim((string)($c['mobile'] ?? ''));
+            if ($mobile === '') continue;
+            if ($name === '') $name = $mobile;
+
+            $note = 'Loyalty Visits: ' . (int)($c['visit_count'] ?? 0)
+                  . ' | Spent: ' . number_format((float)($c['total_spent'] ?? 0), 3);
+            if (!empty($c['gender'])) {
+                $note .= ' | Gender: ' . $c['gender'];
+            }
+
+            $out .= "BEGIN:VCARD\r\n";
+            $out .= "VERSION:3.0\r\n";
+            $out .= "N:" . $escVcard($name) . ";;;;\r\n";
+            $out .= "FN:" . $escVcard($name) . "\r\n";
+            $out .= "TEL;TYPE=CELL:" . $escVcard($mobile) . "\r\n";
+            $out .= "NOTE:" . $escVcard($note) . "\r\n";
+            $out .= "END:VCARD\r\n";
+        }
+        echo $out;
+        exit;
     }
 
     public function deleteBill($params) {

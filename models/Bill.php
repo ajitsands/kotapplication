@@ -260,6 +260,43 @@ class Bill extends Model {
         return $stmt->fetchAll();
     }
 
+    public function updateCustomer($id, $name, $mobile, $gender = null) {
+        $id = (int)$id;
+        $name = trim((string)$name);
+        $mobile = trim((string)$mobile);
+        $gender = trim((string)$gender);
+        if ($id <= 0 || $name === '' || $mobile === '') {
+            return ['success' => false, 'error' => 'Customer name and mobile number are required.'];
+        }
+        $dup = $this->db->prepare("SELECT id FROM customers WHERE mobile = ? AND id != ? LIMIT 1");
+        $dup->execute([$mobile, $id]);
+        if ($dup->fetch()) {
+            return ['success' => false, 'error' => 'Mobile number is already registered to another customer.'];
+        }
+        $stmt = $this->db->prepare("UPDATE customers SET name = ?, mobile = ?, gender = ? WHERE id = ?");
+        $stmt->execute([$name, $mobile, $gender !== '' ? $gender : null, $id]);
+        return ['success' => true];
+    }
+
+    public function deleteCustomer($id) {
+        $id = (int)$id;
+        if ($id <= 0) {
+            return false;
+        }
+        $this->db->beginTransaction();
+        try {
+            $stmtBills = $this->db->prepare("UPDATE bills SET customer_id = NULL WHERE customer_id = ?");
+            $stmtBills->execute([$id]);
+            $stmtDel = $this->db->prepare("DELETE FROM customers WHERE id = ?");
+            $stmtDel->execute([$id]);
+            $this->db->commit();
+            return $stmtDel->rowCount() > 0;
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            return false;
+        }
+    }
+
     public function getCustomerByMobile($mobile) {
         $stmt = $this->db->prepare("SELECT * FROM customers WHERE mobile = ?");
         $stmt->execute([trim($mobile)]);
