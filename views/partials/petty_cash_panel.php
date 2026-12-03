@@ -12,6 +12,14 @@ $pcNowLocal = date('Y-m-d\TH:i');
         <h2 class="panel-title" style="margin-bottom: 4px;">💵 Petty Cash Book (Expense &amp; Income)</h2>
         <div style="color: var(--text-muted); font-size: 13px;">Record petty cash expenses and income for the active shift. Entries automatically appear in the Total Collection Report.</div>
     </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" onclick="exportInlinePettyCashExcel()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #059669; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(5,150,105,0.3);">
+            <span>📥</span> Export to Excel (.xlsx)
+        </button>
+        <button type="button" onclick="printInlinePettyCashPDF()" class="btn-checkout" style="padding: 9px 16px; font-size: 13px; background: #dc2626; border: none; color: white; font-weight: 700; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(220,38,38,0.3);">
+            <span>🖨️</span> Print / PDF
+        </button>
+    </div>
 </div>
 
 <style>
@@ -294,6 +302,7 @@ $pcNowLocal = date('Y-m-d\TH:i');
                 .then(r => r.json())
                 .then(res => {
                     if (res.status !== 'success') return;
+                    window.inlinePettyCashLastRes = res;
                     const d = res.data;
                     const cs = res.cash_summary || {};
                     const cumCs = res.cumulative_cash_summary || cs;
@@ -433,6 +442,127 @@ $pcNowLocal = date('Y-m-d\TH:i');
             } else if (confirm('Delete Petty Cash Entry?')) {
                 runDel();
             }
+        };
+
+        window.exportInlinePettyCashExcel = function() {
+            const res = window.inlinePettyCashLastRes;
+            const d = res && res.data ? res.data : null;
+            if (!d || !d.items || d.items.length === 0) {
+                if (typeof Swal !== 'undefined') Swal.fire('No Data', 'No petty cash entries found in the selected shift window to export.', 'warning');
+                else alert('No petty cash entries found to export.');
+                return;
+            }
+            const cumPc = res.cumulative_petty_cash || d;
+            const cumCs = res.cumulative_cash_summary || res.cash_summary || {};
+            const periodStr = res.period ? `${res.period.start_formatted} to ${res.period.end_formatted}` : '';
+            const wsData = [
+                ['PETTY CASH BOOK (EXPENSE & INCOME)'],
+                ['Period:', periodStr],
+                ['Generated At:', new Date().toLocaleString()],
+                ['Income (+):', '+' + parseFloat(d.income_total || 0).toFixed(IPC_DEC) + ' ' + IPC_CUR, 'Expense (-):', '-' + parseFloat(d.expense_total || 0).toFixed(IPC_DEC) + ' ' + IPC_CUR],
+                ['Shift Net (=):', parseFloat(d.net_total || 0).toFixed(IPC_DEC) + ' ' + IPC_CUR, 'Actual Petty Cash (All Shifts):', parseFloat(cumPc.net_total || 0).toFixed(IPC_DEC) + ' ' + IPC_CUR],
+                ['Cash Collection Available:', parseFloat(cumCs.available_cash || 0).toFixed(IPC_DEC) + ' ' + IPC_CUR],
+                [],
+                ['Type', 'Particulars', 'Paid To / Received From', 'Category', 'Date & Time', 'Booked By', 'Amount (' + IPC_CUR + ')', 'Notes']
+            ];
+            d.items.forEach(it => {
+                const isInc = it.entry_type === 'income';
+                const lbl = it.source === 'cash_collection' ? 'FROM CASH' : (isInc ? 'INCOME' : 'EXPENSE');
+                wsData.push([
+                    lbl,
+                    it.title || '',
+                    it.party_name || '-',
+                    it.category || 'General',
+                    it.entry_datetime_formatted || '',
+                    it.user_name || 'Staff',
+                    (isInc ? '+' : '-') + parseFloat(it.amount || 0).toFixed(IPC_DEC),
+                    it.notes || ''
+                ]);
+            });
+            wsData.push([]);
+            wsData.push(['SHIFT NET PETTY CASH', '', '', '', '', '', parseFloat(d.net_total || 0).toFixed(IPC_DEC), d.items.length + ' entries']);
+
+            if (typeof XLSX !== 'undefined') {
+                const wb = XLSX.utils.book_new();
+                const ws = XLSX.utils.aoa_to_sheet(wsData);
+                ws['!cols'] = [{ wch: 14 }, { wch: 26 }, { wch: 22 }, { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 16 }, { wch: 26 }];
+                XLSX.utils.book_append_sheet(wb, ws, 'Petty_Cash');
+                XLSX.writeFile(wb, `Petty_Cash_Book_${new Date().toISOString().slice(0,10)}.xlsx`);
+            } else {
+                if (typeof Swal !== 'undefined') Swal.fire('Error', 'Excel export library not loaded.', 'error');
+            }
+        };
+
+        window.printInlinePettyCashPDF = function() {
+            const res = window.inlinePettyCashLastRes;
+            const d = res && res.data ? res.data : null;
+            if (!d || !d.items || d.items.length === 0) {
+                if (typeof Swal !== 'undefined') Swal.fire('No Data', 'No petty cash entries found in the selected shift window to print.', 'warning');
+                else alert('No petty cash entries found to print.');
+                return;
+            }
+            const cumPc = res.cumulative_petty_cash || d;
+            const cumCs = res.cumulative_cash_summary || res.cash_summary || {};
+            const restaurantName = <?= json_encode($settings['restaurant_name'] ?? 'Restaurant') ?>;
+            const periodStr = res.period ? `${res.period.start_formatted} to ${res.period.end_formatted}` : '';
+            const rowsHtml = d.items.map((it, idx) => {
+                const isInc = it.entry_type === 'income';
+                const lbl = it.source === 'cash_collection' ? 'FROM CASH' : (isInc ? 'INCOME' : 'EXPENSE');
+                const color = it.source === 'cash_collection' ? '#b45309' : (isInc ? '#059669' : '#dc2626');
+                return `
+                    <tr>
+                        <td>${idx + 1}</td>
+                        <td style="font-weight:700;color:${color};">${lbl}</td>
+                        <td style="font-weight:600;">${escHtml(it.title)}</td>
+                        <td>${escHtml(it.party_name || '-')}</td>
+                        <td>${escHtml(it.category)}</td>
+                        <td>${escHtml(it.entry_datetime_formatted)}</td>
+                        <td>${escHtml(it.user_name)}</td>
+                        <td style="text-align:right;font-weight:700;color:${color};">${isInc ? '+' : '-'}${parseFloat(it.amount || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</td>
+                        <td>${escHtml(it.notes || '-')}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const w = window.open('', '_blank', 'width=1050,height=800');
+            if (!w) return;
+            w.document.write(`<!DOCTYPE html><html><head><title>Petty Cash Report</title><style>
+                body{font-family:Arial,sans-serif;padding:24px;color:#111827;font-size:12px;}
+                .hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:12px;margin-bottom:16px;}
+                .hdr h1{margin:0 0 4px 0;font-size:20px;}
+                .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px;}
+                .kpi{border:1px solid #d1d5db;border-radius:8px;padding:10px;background:#f9fafb;}
+                .kpi span{display:block;font-size:10px;text-transform:uppercase;color:#6b7280;font-weight:700;margin-bottom:4px;}
+                .kpi strong{font-size:15px;}
+                table{width:100%;border-collapse:collapse;}
+                th,td{border:1px solid #e5e7eb;padding:7px 8px;text-align:left;}
+                th{background:#f3f4f6;font-size:11px;text-transform:uppercase;}
+                @media print{.no-print{display:none;}}
+            </style></head><body>
+                <div class="hdr">
+                    <div>
+                        <h1>${escHtml(restaurantName)} — Petty Cash Book</h1>
+                        <div><strong>Period:</strong> ${escHtml(periodStr)}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div><strong>Generated:</strong> ${escHtml(new Date().toLocaleString())}</div>
+                        <button class="no-print" onclick="window.print()" style="margin-top:6px;padding:6px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Print / Save as PDF</button>
+                    </div>
+                </div>
+                <div class="kpis">
+                    <div class="kpi"><span>Income (+)</span><strong style="color:#059669;">+${parseFloat(d.income_total || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</strong></div>
+                    <div class="kpi"><span>Expense (-)</span><strong style="color:#dc2626;">-${parseFloat(d.expense_total || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</strong></div>
+                    <div class="kpi"><span>Shift Net (=)</span><strong>${parseFloat(d.net_total || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</strong></div>
+                    <div class="kpi"><span>Actual Petty Cash (All Shifts)</span><strong style="color:#0d9488;">${parseFloat(cumPc.net_total || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</strong></div>
+                    <div class="kpi"><span>Cash Collection Available</span><strong style="color:#d97706;">${parseFloat(cumCs.available_cash || 0).toFixed(IPC_DEC)} ${escHtml(IPC_CUR)}</strong></div>
+                </div>
+                <table>
+                    <thead><tr><th>#</th><th>Type</th><th>Particulars</th><th>Paid To / Received From</th><th>Category</th><th>Date &amp; Time</th><th>Booked By</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+                <script>window.onload=function(){window.print();};<\/script>
+            </body></html>`);
+            w.document.close();
         };
     })();
 </script>
