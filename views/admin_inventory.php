@@ -89,6 +89,7 @@
                 <button class="btn-primary" onclick="fetchSuppliersForSelect(); $('#inventoryForm')[0].reset(); $('#inv_id').val(''); $('#inventoryModalTitle').html('<svg width=\'22\' height=\'22\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'currentColor\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><path d=\'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z\'></path><line x1=\'7\' y1=\'7\' x2=\'7.01\' y2=\'7\'></line></svg> Add Inventory Item'); $('#inventoryModal').css('display', 'flex').hide().fadeIn();" style="margin-left: 10px;">Add New Item</button>
                 <button class="btn-primary" style="background:#10b981;" onclick="fetchSuppliersForSelect(); $('#stock_items_container').empty(); addStockItemRow(); $('#stockModal').css('display', 'flex').hide().fadeIn();">Add Stock (Purchase)</button>
                 <button class="btn-primary" style="background:#f59e0b; margin-left: 10px;" onclick="openManualConsumeModal();">− Manual Consumption / Expire</button>
+                <button class="btn-primary" style="background:#6366f1; margin-left: 10px;" onclick="openConsumptionReportModal();">📊 Consumption Report</button>
                 <button class="btn-primary" style="background:#ef4444; margin-left: 10px;" onclick="openDamageReportModal();">Damage Report</button>
             </div>
         </div>
@@ -382,6 +383,72 @@
                     <tr>
                         <th colspan="4" style="text-align: right; font-weight: bold;">Grand Total Damaged Value:</th>
                         <th id="grandTotalDamageValue" style="text-align: right; font-weight: bold; color: #ef4444;">0.000</th>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Stock Consumption & Movement Report Modal -->
+<div class="modal" id="consumptionReportModal">
+    <div class="modal-content" style="width: 94%; max-width: 1120px; padding: 0; overflow: hidden;">
+        <div style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%); padding: 22px 28px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+            <div>
+                <h3 style="margin: 0 0 4px 0; color: white; font-size: 18px;">📊 Stock Consumption &amp; Movement Report</h3>
+                <p style="margin: 0; color: rgba(255,255,255,0.85); font-size: 13px;">Search Manual Consumption, Expire/Damage, KOT Consumption &amp; Purchases between dates</p>
+            </div>
+            <button type="button" onclick="$('#consumptionReportModal').fadeOut();" style="background: rgba(255,255,255,0.2); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;">✕</button>
+        </div>
+
+        <div style="padding: 16px 22px; background: rgba(99, 102, 241, 0.05); border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+                <div>
+                    <label style="font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; font-weight: 600;">From Date</label>
+                    <input type="date" id="consStartDate" class="form-input" style="padding: 6px 10px; height: auto;">
+                </div>
+                <div>
+                    <label style="font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; font-weight: 600;">To Date</label>
+                    <input type="date" id="consEndDate" class="form-input" style="padding: 6px 10px; height: auto;">
+                </div>
+                <div>
+                    <label style="font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px; font-weight: 600;">Type</label>
+                    <select id="consTypeFilter" class="form-input" style="padding: 6px 10px; height: auto;">
+                        <option value="manual_all">Manual Consumption &amp; Expire</option>
+                        <option value="consumption">Manual Consumption Only</option>
+                        <option value="expired">Expire / Damage Only</option>
+                        <option value="kot">KOT Consumption</option>
+                        <option value="purchase">Purchases (+)</option>
+                        <option value="all">All Movements</option>
+                    </select>
+                </div>
+                <button type="button" class="btn-primary" onclick="reloadConsumptionReportTable()" style="padding: 7px 16px; height: auto;">Filter</button>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" onclick="exportConsumptionReportExcel()" class="btn-primary" style="padding: 7px 14px; height: auto; background: #059669;">📥 Export Excel (.xlsx)</button>
+                <button type="button" onclick="printConsumptionReportPDF()" class="btn-primary" style="padding: 7px 14px; height: auto; background: #dc2626;">🖨️ Print / PDF</button>
+            </div>
+        </div>
+
+        <div style="padding: 20px; max-height: 68vh; overflow-y: auto;">
+            <table class="dataTable" id="consumptionReportTable" style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th>Date &amp; Time</th>
+                        <th>Item Name</th>
+                        <th>Type</th>
+                        <th style="text-align: right;">Quantity</th>
+                        <th>Unit</th>
+                        <th style="text-align: right;">Value</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody id="consumptionReportBody"></tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="5" style="text-align: right; font-weight: bold;">Total Value:</th>
+                        <th id="consTotalValue" style="text-align: right; font-weight: bold; color: #6366f1;">0.000</th>
+                        <th></th>
                     </tr>
                 </tfoot>
             </table>
@@ -1535,5 +1602,160 @@ function openManualConsumeModal(preselectItemId) {
             }
         });
     });
+}
+
+window.consumptionReportRows = [];
+function openConsumptionReportModal() {
+    let today = new Date().toISOString().split('T')[0];
+    if (!$('#consStartDate').val()) $('#consStartDate').val(today);
+    if (!$('#consEndDate').val()) $('#consEndDate').val(today);
+    $('#consumptionReportModal').css('display', 'flex').hide().fadeIn();
+    reloadConsumptionReportTable();
+}
+
+function getConsTypeLabel(t) {
+    const map = {
+        'add_stock': '+ Purchase',
+        'consume_kot': '- KOT',
+        'adjustment': 'Manual Consumption',
+        'damage': 'Expire / Damage'
+    };
+    return map[t] || t;
+}
+
+function reloadConsumptionReportTable() {
+    const start = $('#consStartDate').val();
+    const end = $('#consEndDate').val();
+    const type = $('#consTypeFilter').val() || 'manual_all';
+    $.get('/admin/inventory/consumption/report', { start_date: start, end_date: end, type: type }, function(res) {
+        const r = typeof res === 'string' ? JSON.parse(res) : res;
+        const rows = r.data || [];
+        window.consumptionReportRows = rows;
+        const tbody = document.getElementById('consumptionReportBody');
+        let totalVal = 0;
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">No records found for selected dates.</td></tr>';
+            document.getElementById('consTotalValue').textContent = '0.000';
+            return;
+        }
+        tbody.innerHTML = rows.map(row => {
+            const val = parseFloat(row.total_value || 0);
+            totalVal += val;
+            const qty = parseFloat(row.quantity || 0);
+            const dt = row.created_at ? new Date(row.created_at).toLocaleString() : '-';
+            const esc = (s) => $('<div>').text(s ?? '').html();
+            const typeColor = row.transaction_type === 'add_stock' ? '#10b981' : (row.transaction_type === 'damage' ? '#ef4444' : '#f59e0b');
+            return `
+                <tr>
+                    <td>${esc(dt)}</td>
+                    <td style="font-weight:600;">${esc(row.item_name)}</td>
+                    <td style="font-weight:700; color:${typeColor};">${esc(getConsTypeLabel(row.transaction_type))}</td>
+                    <td style="text-align:right; font-weight:700; color:${qty >= 0 ? '#10b981' : '#ef4444'};">${qty > 0 ? '+' + qty : qty}</td>
+                    <td>${esc(row.unit || '')}</td>
+                    <td style="text-align:right; font-weight:700;">${val.toFixed(3)}</td>
+                    <td>${esc(row.notes || '-')}</td>
+                </tr>
+            `;
+        }).join('');
+        document.getElementById('consTotalValue').textContent = totalVal.toFixed(3);
+    });
+}
+
+function exportConsumptionReportExcel() {
+    const rows = window.consumptionReportRows || [];
+    if (!rows.length) {
+        Swal.fire('No Data', 'No records found to export.', 'warning');
+        return;
+    }
+    const start = $('#consStartDate').val() || '-';
+    const end = $('#consEndDate').val() || '-';
+    const wsData = [
+        ['STOCK CONSUMPTION & MOVEMENT REPORT'],
+        ['Period:', start + ' to ' + end],
+        ['Generated At:', new Date().toLocaleString()],
+        [],
+        ['Date & Time', 'Item Name', 'Type', 'Quantity', 'Unit', 'Value', 'Notes']
+    ];
+    let totalVal = 0;
+    rows.forEach(r => {
+        const val = parseFloat(r.total_value || 0);
+        totalVal += val;
+        wsData.push([
+            r.created_at ? new Date(r.created_at).toLocaleString() : '-',
+            r.item_name || '',
+            getConsTypeLabel(r.transaction_type),
+            parseFloat(r.quantity || 0),
+            r.unit || '',
+            val.toFixed(3),
+            r.notes || ''
+        ]);
+    });
+    wsData.push([]);
+    wsData.push(['TOTAL VALUE', '', '', '', '', totalVal.toFixed(3), rows.length + ' entries']);
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    ws['!cols'] = [{ wch: 22 }, { wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 30 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Consumption_Report');
+    XLSX.writeFile(wb, `Inventory_Consumption_${start}_to_${end}.xlsx`);
+}
+
+function printConsumptionReportPDF() {
+    const rows = window.consumptionReportRows || [];
+    if (!rows.length) {
+        Swal.fire('No Data', 'No records found to print.', 'warning');
+        return;
+    }
+    const start = $('#consStartDate').val() || '-';
+    const end = $('#consEndDate').val() || '-';
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    let totalVal = 0;
+    const rowsHtml = rows.map((r, idx) => {
+        const val = parseFloat(r.total_value || 0);
+        totalVal += val;
+        const qty = parseFloat(r.quantity || 0);
+        const dt = r.created_at ? new Date(r.created_at).toLocaleString() : '-';
+        return `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>${esc(dt)}</td>
+                <td><strong>${esc(r.item_name)}</strong></td>
+                <td>${esc(getConsTypeLabel(r.transaction_type))}</td>
+                <td style="text-align:right;font-weight:700;">${qty > 0 ? '+' + qty : qty} ${esc(r.unit || '')}</td>
+                <td style="text-align:right;font-weight:700;">${val.toFixed(3)}</td>
+                <td>${esc(r.notes || '-')}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const w = window.open('', '_blank', 'width=1050,height=800');
+    if (!w) return;
+    w.document.write(`<!DOCTYPE html><html><head><title>Inventory Consumption Report</title><style>
+        body{font-family:Arial,sans-serif;padding:24px;color:#111827;font-size:12px;}
+        .hdr{display:flex;justify-content:space-between;border-bottom:2px solid #111827;padding-bottom:10px;margin-bottom:16px;}
+        .hdr h1{margin:0 0 4px 0;font-size:19px;}
+        table{width:100%;border-collapse:collapse;}
+        th,td{border:1px solid #e5e7eb;padding:7px 8px;text-align:left;}
+        th{background:#f3f4f6;font-size:11px;text-transform:uppercase;}
+        @media print{.no-print{display:none;}}
+    </style></head><body>
+        <div class="hdr">
+            <div>
+                <h1>Stock Consumption &amp; Movement Report</h1>
+                <div><strong>Period:</strong> ${esc(start)} to ${esc(end)}</div>
+            </div>
+            <div style="text-align:right;">
+                <div><strong>Generated:</strong> ${esc(new Date().toLocaleString())}</div>
+                <button class="no-print" onclick="window.print()" style="margin-top:6px;padding:6px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Print / Save as PDF</button>
+            </div>
+        </div>
+        <table>
+            <thead><tr><th>#</th><th>Date &amp; Time</th><th>Item Name</th><th>Type</th><th style="text-align:right;">Quantity</th><th style="text-align:right;">Value</th><th>Notes</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot><tr><th colspan="5" style="text-align:right;">TOTAL VALUE:</th><th style="text-align:right;">${totalVal.toFixed(3)}</th><th>${rows.length} entries</th></tr></tfoot>
+        </table>
+        <script>window.onload=function(){window.print();};<\/script>
+    </body></html>`);
+    w.document.close();
 }
 </script>

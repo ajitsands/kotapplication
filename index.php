@@ -142,6 +142,7 @@ $router->add('GET', '/admin/inventory/exp-history/:item_id', 'InventoryControlle
 $router->add('POST', '/admin/inventory/damage', 'InventoryController@markDamage');
 $router->add('POST', '/admin/inventory/consume', 'InventoryController@manualConsume');
 $router->add('GET', '/admin/inventory/damage/report', 'InventoryController@damageReportJson');
+$router->add('GET', '/admin/inventory/consumption/report', 'InventoryController@consumptionReportJson');
 
 $router->add('POST', '/admin/inventory/stock/add', 'InventoryController@addStock');
 $router->add('GET', '/admin/inventory/stock/template', 'InventoryController@downloadStockTemplate');

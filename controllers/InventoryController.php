@@ -750,4 +750,66 @@ class InventoryController extends Controller {
         
         $this->json(['data' => $data]);
     }
+
+    public function consumptionReportJson() {
+        $this->requireAuth('admin');
+        $db = Database::getInstance()->getConnection();
+
+        $start_date = $_GET['start_date'] ?? null;
+        $end_date = $_GET['end_date'] ?? null;
+        $type_filter = strtolower(trim((string)($_GET['type'] ?? 'all')));
+
+        $where = "1=1";
+        $params = [];
+
+        if ($start_date && $end_date) {
+            $where .= " AND DATE(t.created_at) BETWEEN ? AND ?";
+            $params[] = $start_date;
+            $params[] = $end_date;
+        } elseif ($start_date) {
+            $where .= " AND DATE(t.created_at) >= ?";
+            $params[] = $start_date;
+        } elseif ($end_date) {
+            $where .= " AND DATE(t.created_at) <= ?";
+            $params[] = $end_date;
+        }
+
+        if ($type_filter === 'consumption') {
+            $where .= " AND t.transaction_type = 'adjustment'";
+        } elseif ($type_filter === 'expired') {
+            $where .= " AND t.transaction_type = 'damage'";
+        } elseif ($type_filter === 'kot') {
+            $where .= " AND t.transaction_type = 'consume_kot'";
+        } elseif ($type_filter === 'purchase') {
+            $where .= " AND t.transaction_type = 'add_stock'";
+        } elseif ($type_filter === 'manual_all') {
+            $where .= " AND t.transaction_type IN ('adjustment', 'damage')";
+        }
+
+        $query = "
+            SELECT
+                t.id,
+                t.inventory_item_id,
+                i.name as item_name,
+                i.unit,
+                i.buying_price_per_unit,
+                t.transaction_type,
+                t.quantity,
+                (ABS(t.quantity) * COALESCE(NULLIF(t.unit_price, 0), i.buying_price_per_unit, 0)) as total_value,
+                s.name as supplier_name,
+                t.notes,
+                t.created_at
+            FROM inventory_transactions t
+            JOIN inventory_items i ON t.inventory_item_id = i.id
+            LEFT JOIN suppliers s ON t.supplier_id = s.id
+            WHERE $where
+            ORDER BY t.created_at DESC, t.id DESC
+        ";
+
+        $stmt = $db->prepare($query);
+        $stmt->execute($params);
+        $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $this->json(['data' => $data]);
+    }
 }
