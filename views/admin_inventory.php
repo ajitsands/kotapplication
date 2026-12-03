@@ -88,6 +88,7 @@
                 </button>
                 <button class="btn-primary" onclick="fetchSuppliersForSelect(); $('#inventoryForm')[0].reset(); $('#inv_id').val(''); $('#inventoryModalTitle').html('<svg width=\'22\' height=\'22\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'currentColor\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><path d=\'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z\'></path><line x1=\'7\' y1=\'7\' x2=\'7.01\' y2=\'7\'></line></svg> Add Inventory Item'); $('#inventoryModal').css('display', 'flex').hide().fadeIn();" style="margin-left: 10px;">Add New Item</button>
                 <button class="btn-primary" style="background:#10b981;" onclick="fetchSuppliersForSelect(); $('#stock_items_container').empty(); addStockItemRow(); $('#stockModal').css('display', 'flex').hide().fadeIn();">Add Stock (Purchase)</button>
+                <button class="btn-primary" style="background:#f59e0b; margin-left: 10px;" onclick="openManualConsumeModal();">− Manual Consumption / Expire</button>
                 <button class="btn-primary" style="background:#ef4444; margin-left: 10px;" onclick="openDamageReportModal();">Damage Report</button>
             </div>
         </div>
@@ -689,7 +690,8 @@ function loadInventory() {
             {
                 data: null,
                 render: function(data, type, row) {
-                    return `<button class="btn-delete" style="background:#0ea5e9; color:white; border:none;" onclick="viewExpHistory(${row.id}, '${row.name.replace(/'/g, "\\'")}')">Exp History</button>
+                    return `<button class="btn-delete" style="background:#f59e0b; color:white; border:none;" onclick="openManualConsumeModal(${row.id})">Consume / Expire</button>
+                            <button class="btn-delete" style="background:#0ea5e9; color:white; border:none;" onclick="viewExpHistory(${row.id}, '${row.name.replace(/'/g, "\\'")}')">Exp History</button>
                             <button class="btn-delete" style="background:#8b5cf6; color:white; border:none;" onclick="viewHistory(${row.id}, '${row.name.replace(/'/g, "\\'")}')">History</button>
                             <button class="btn-delete" style="background:var(--primary-grad); color:white; border:none;" onclick="editInventoryItem(${row.id})">Edit</button>
                             <button class="btn-delete" onclick="deleteInventoryItem(${row.id})">Delete</button>`;
@@ -1440,5 +1442,98 @@ function openDamageReportModal() {
     }
     $('#damageReportModal').css('display', 'flex').hide().fadeIn();
     reloadDamageReportTable();
+}
+
+function openManualConsumeModal(preselectItemId) {
+    const items = window.inventoryItemsList || [];
+    if (!items.length) {
+        populateItemSelect(function() { openManualConsumeModal(preselectItemId); });
+        return;
+    }
+    let optionsHtml = '<option value="">-- Select Inventory Item --</option>';
+    items.forEach(it => {
+        const safeName = $('<div>').text(it.name).html();
+        const safeUnit = $('<div>').text(it.unit || '').html();
+        const stk = parseFloat(it.current_stock || 0);
+        const sel = (preselectItemId && String(preselectItemId) === String(it.id)) ? ' selected' : '';
+        optionsHtml += `<option value="${it.id}" data-stock="${stk}" data-unit="${safeUnit}"${sel}>${safeName} (Stock: ${stk} ${safeUnit})</option>`;
+    });
+
+    Swal.fire({
+        title: 'Manual Consumption / Expire Entry',
+        html: `
+            <div style="text-align:left; display:flex; flex-direction:column; gap:12px;">
+                <div>
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Inventory Item *</label>
+                    <select id="mc-item-id" class="swal2-select" style="width:100%; margin:0;">${optionsHtml}</select>
+                </div>
+                <div>
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Entry Type *</label>
+                    <select id="mc-entry-type" class="swal2-select" style="width:100%; margin:0;">
+                        <option value="consumption">Manual Consumption Entry (Stock Out)</option>
+                        <option value="expired">Expire / Waste Entry (Moves to Damage Report)</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Quantity to Reduce * <span id="mc-avail-lbl" style="color:#10b981;"></span></label>
+                    <input type="number" id="mc-qty" class="swal2-input" step="any" min="0.001" placeholder="e.g. 6" style="width:100%; margin:0;">
+                </div>
+                <div>
+                    <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Notes / Reason</label>
+                    <input type="text" id="mc-reason" class="swal2-input" placeholder="e.g. Kitchen usage, Expired batch, Spoiled" style="width:100%; margin:0;">
+                </div>
+            </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'Reduce Stock',
+        confirmButtonColor: '#f59e0b',
+        didOpen: () => {
+            const selEl = document.getElementById('mc-item-id');
+            const lblEl = document.getElementById('mc-avail-lbl');
+            const updateLbl = () => {
+                const opt = selEl.options[selEl.selectedIndex];
+                if (opt && opt.value) {
+                    lblEl.textContent = `(Available: ${opt.dataset.stock} ${opt.dataset.unit})`;
+                } else {
+                    lblEl.textContent = '';
+                }
+            };
+            selEl.addEventListener('change', updateLbl);
+            updateLbl();
+        },
+        preConfirm: () => {
+            const itemId = document.getElementById('mc-item-id').value;
+            const entryType = document.getElementById('mc-entry-type').value;
+            const qty = parseFloat(document.getElementById('mc-qty').value || 0);
+            const reason = document.getElementById('mc-reason').value.trim();
+            const opt = document.getElementById('mc-item-id').options[document.getElementById('mc-item-id').selectedIndex];
+            const maxStk = opt && opt.value ? parseFloat(opt.dataset.stock || 0) : 0;
+            if (!itemId) {
+                Swal.showValidationMessage('Please select an inventory item.');
+                return false;
+            }
+            if (qty <= 0) {
+                Swal.showValidationMessage('Please enter a quantity greater than 0.');
+                return false;
+            }
+            if (qty > maxStk) {
+                Swal.showValidationMessage(`Quantity (${qty}) exceeds available stock (${maxStk}).`);
+                return false;
+            }
+            return { item_id: itemId, entry_type: entryType, quantity: qty, reason };
+        }
+    }).then(res => {
+        if (!res.isConfirmed) return;
+        $.post('/admin/inventory/consume', res.value, function(resp) {
+            let r = typeof resp === 'string' ? JSON.parse(resp) : resp;
+            if (r.status === 'success') {
+                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: r.message, showConfirmButton: false, timer: 2500 });
+                if (inventoryTable) inventoryTable.ajax.reload(null, false);
+                populateItemSelect();
+            } else {
+                Swal.fire('Error', r.message || 'Could not reduce stock', 'error');
+            }
+        });
+    });
 }
 </script>

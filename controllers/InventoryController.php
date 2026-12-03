@@ -394,6 +394,63 @@ class InventoryController extends Controller {
         }
     }
 
+    public function manualConsume() {
+        $this->requireAuth('admin');
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $item_id = (int)($_POST['item_id'] ?? 0);
+            $quantity = floatval($_POST['quantity'] ?? 0);
+            $entry_type = strtolower(trim((string)($_POST['entry_type'] ?? 'consumption')));
+            $reason = trim((string)($_POST['reason'] ?? ''));
+
+            if ($item_id <= 0 || $quantity <= 0) {
+                $this->json(['status' => 'error', 'message' => 'Please select a valid item and quantity greater than 0']);
+                return;
+            }
+            if (!in_array($entry_type, ['consumption', 'expired'], true)) {
+                $entry_type = 'consumption';
+            }
+
+            $db = Database::getInstance()->getConnection();
+            try {
+                $db->beginTransaction();
+
+                $stmt = $db->prepare("SELECT name, current_stock, unit FROM inventory_items WHERE id = ? FOR UPDATE");
+                $stmt->execute([$item_id]);
+                $item = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                if (!$item) {
+                    throw new Exception('Inventory item not found');
+                }
+                if ((float)$item['current_stock'] < $quantity) {
+                    throw new Exception('Not enough stock available (Current: ' . (float)$item['current_stock'] . ' ' . ($item['unit'] ?? '') . ')');
+                }
+
+                $new_stock = round((float)$item['current_stock'] - $quantity, 3);
+                $updateStmt = $db->prepare("UPDATE inventory_items SET current_stock = ? WHERE id = ?");
+                $updateStmt->execute([$new_stock, $item_id]);
+
+                $txType = ($entry_type === 'expired') ? 'damage' : 'adjustment';
+                $prefix = ($entry_type === 'expired') ? 'Expired / Waste' : 'Manual Consumption';
+                $noteText = $reason !== '' ? ($prefix . ': ' . $reason) : $prefix;
+
+                $logStmt = $db->prepare("INSERT INTO inventory_transactions
+                    (inventory_item_id, transaction_type, quantity, notes, created_at)
+                    VALUES (?, ?, ?, ?, NOW())");
+                $logStmt->execute([$item_id, $txType, -$quantity, $noteText]);
+
+                $db->commit();
+                $this->json([
+                    'status' => 'success',
+                    'new_stock' => $new_stock,
+                    'message' => $prefix . ' recorded. Stock reduced to ' . $new_stock . ' ' . ($item['unit'] ?? '')
+                ]);
+            } catch (Exception $e) {
+                $db->rollBack();
+                $this->json(['status' => 'error', 'message' => $e->getMessage()]);
+            }
+        }
+    }
+
     public function deleteItem($params) {
         $this->requireAuth('admin');
         $id = $params['id'] ?? null;
