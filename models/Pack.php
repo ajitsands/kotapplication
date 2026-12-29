@@ -37,10 +37,17 @@ class Pack extends Model {
                 `category_id` INT NOT NULL,
                 `slot_name` VARCHAR(100) NULL,
                 `quantity` INT NOT NULL DEFAULT 1,
+                `allowed_product_ids` TEXT NULL,
                 `sort_order` INT DEFAULT 0,
                 INDEX `idx_pack_id` (`pack_id`),
                 INDEX `idx_category_id` (`category_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+            // Ensure allowed_product_ids column exists for existing installations
+            $slotCols = $this->db->query("SHOW COLUMNS FROM pack_slots")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('allowed_product_ids', $slotCols)) {
+                $this->db->exec("ALTER TABLE pack_slots ADD COLUMN `allowed_product_ids` TEXT NULL AFTER `quantity`");
+            }
 
             // 3. Ensure is_pack column exists on products table
             $cols = $this->db->query("SHOW COLUMNS FROM products")->fetchAll(PDO::FETCH_COLUMN);
@@ -118,7 +125,19 @@ class Pack extends Model {
             ORDER BY ps.sort_order ASC, ps.id ASC
         ");
         $stmt->execute([(int)$packId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $allowed = [];
+            if (!empty($r['allowed_product_ids'])) {
+                $decoded = json_decode($r['allowed_product_ids'], true);
+                if (is_array($decoded)) {
+                    $allowed = array_values(array_unique(array_filter(array_map('intval', $decoded), function($v) { return $v > 0; })));
+                }
+            }
+            $r['allowed_product_ids'] = $allowed;
+        }
+        unset($r);
+        return $rows;
     }
 
     /**
@@ -193,8 +212,8 @@ class Pack extends Model {
             $this->db->prepare("DELETE FROM pack_slots WHERE pack_id = ?")->execute([$id]);
 
             $stmtSlot = $this->db->prepare("
-                INSERT INTO pack_slots (pack_id, category_id, slot_name, quantity, sort_order)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO pack_slots (pack_id, category_id, slot_name, quantity, allowed_product_ids, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?)
             ");
 
             $slotOrder = 0;
@@ -205,7 +224,15 @@ class Pack extends Model {
                 $qty = max(1, (int)($slot['quantity'] ?? 1));
                 $slotName = !empty($slot['slot_name']) ? trim($slot['slot_name']) : null;
 
-                $stmtSlot->execute([$id, $catId, $slotName, $qty, $slotOrder++]);
+                $allowedIds = null;
+                if (!empty($slot['allowed_product_ids']) && is_array($slot['allowed_product_ids'])) {
+                    $cleanIds = array_values(array_unique(array_filter(array_map('intval', $slot['allowed_product_ids']), function($v) { return $v > 0; })));
+                    if (!empty($cleanIds)) {
+                        $allowedIds = json_encode($cleanIds);
+                    }
+                }
+
+                $stmtSlot->execute([$id, $catId, $slotName, $qty, $allowedIds, $slotOrder++]);
             }
 
             $this->db->commit();
@@ -268,26 +295,42 @@ class Pack extends Model {
         foreach ($packs as $p) {
             $slotsData = [];
             foreach ($p['slots'] as $s) {
-                // Fetch eligible products from this slot's category
-                $stmtProds = $this->db->prepare("
-                    SELECT id, category_id, name, description, price, image_url 
-                    FROM products 
-                    WHERE category_id = ? AND is_available = 1 AND is_pack = 0
-                    ORDER BY sort_order ASC, name ASC
-                ");
-                $stmtProds->execute([(int)$s['category_id']]);
+                // Fetch eligible products from this slot's category (filtered by allowed_product_ids when set)
+                $allowedIds = !empty($s['allowed_product_ids']) && is_array($s['allowed_product_ids'])
+                    ? array_values(array_unique(array_filter(array_map('intval', $s['allowed_product_ids']), function($v) { return $v > 0; })))
+                    : [];
+
+                if (!empty($allowedIds)) {
+                    $placeholders = implode(',', array_fill(0, count($allowedIds), '?'));
+                    $stmtProds = $this->db->prepare("
+                        SELECT id, category_id, name, description, price, image_url 
+                        FROM products 
+                        WHERE category_id = ? AND is_available = 1 AND is_pack = 0 AND id IN ($placeholders)
+                        ORDER BY sort_order ASC, name ASC
+                    ");
+                    $stmtProds->execute(array_merge([(int)$s['category_id']], $allowedIds));
+                } else {
+                    $stmtProds = $this->db->prepare("
+                        SELECT id, category_id, name, description, price, image_url 
+                        FROM products 
+                        WHERE category_id = ? AND is_available = 1 AND is_pack = 0
+                        ORDER BY sort_order ASC, name ASC
+                    ");
+                    $stmtProds->execute([(int)$s['category_id']]);
+                }
                 $products = $stmtProds->fetchAll(PDO::FETCH_ASSOC);
 
                 // Format slot label
                 $slotTitle = !empty($s['slot_name']) ? $s['slot_name'] : $s['category_name'];
 
                 $slotsData[] = [
-                    'id'            => (int)$s['id'],
-                    'category_id'   => (int)$s['category_id'],
-                    'category_name' => $s['category_name'],
-                    'slot_name'     => $slotTitle,
-                    'quantity'      => (int)$s['quantity'],
-                    'products'      => $products
+                    'id'                  => (int)$s['id'],
+                    'category_id'         => (int)$s['category_id'],
+                    'category_name'       => $s['category_name'],
+                    'slot_name'           => $slotTitle,
+                    'quantity'            => (int)$s['quantity'],
+                    'allowed_product_ids' => $allowedIds,
+                    'products'            => $products
                 ];
             }
 

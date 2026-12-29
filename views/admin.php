@@ -4760,6 +4760,17 @@
             return ['id' => (int)$c['id'], 'name' => $c['name']];
         }, $categories))) ?>;
 
+        let adminProductsList = <?= json_encode(array_values(array_map(function($p) {
+            return [
+                'id' => (int)$p['id'],
+                'category_id' => (int)$p['category_id'],
+                'name' => $p['name'],
+                'is_available' => (int)($p['is_available'] ?? 1)
+            ];
+        }, array_filter($products ?? [], function($p) {
+            return empty($p['is_pack']);
+        })))) ?>;
+
         let adminCurrentPacks = [];
 
         function loadPacksAdmin() {
@@ -4812,8 +4823,16 @@
                 if (Array.isArray(p.slots) && p.slots.length > 0) {
                     slotsBadges = p.slots.map(s => {
                         const label = escapeHtml(s.slot_name || s.category_name);
+                        let itemNote = '';
+                        if (Array.isArray(s.allowed_product_ids) && s.allowed_product_ids.length > 0) {
+                            const names = s.allowed_product_ids.map(pid => {
+                                const prod = adminProductsList.find(pr => pr.id == pid);
+                                return prod ? prod.name : ('#' + pid);
+                            });
+                            itemNote = ` <span style="opacity:0.85; font-size:11px;">(${escapeHtml(names.join(', '))})</span>`;
+                        }
                         return `<span class="badge" style="background: rgba(99, 102, 241, 0.12); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.25); font-size: 12px; margin: 2px 4px 2px 0; padding: 4px 8px; display: inline-flex; align-items: center; gap: 4px;">
-                            <strong>${s.quantity}x</strong> ${label}
+                            <strong>${s.quantity}x</strong> ${label}${itemNote}
                         </span>`;
                     }).join('');
                 } else {
@@ -4917,6 +4936,7 @@
             const selectedCatId = slotData ? slotData.category_id : '';
             const qty = slotData ? (slotData.quantity || 1) : 1;
             const slotName = slotData ? (slotData.slot_name || '') : '';
+            const allowedIds = (slotData && Array.isArray(slotData.allowed_product_ids)) ? slotData.allowed_product_ids.map(Number) : [];
 
             let catOptions = '<option value="">-- Select Category --</option>';
             adminCategoriesList.forEach(c => {
@@ -4929,31 +4949,86 @@
             const rowDiv = document.createElement('div');
             rowDiv.id = rowId;
             rowDiv.className = 'pack-slot-row';
-            rowDiv.style = "background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 10px; padding: 10px 14px; display: grid; grid-template-columns: 2fr 1fr 2fr 36px; gap: 10px; align-items: center;";
+            rowDiv.style = "background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 10px; padding: 10px 14px;";
 
             rowDiv.innerHTML = `
-                <div>
-                    <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">CATEGORY</label>
-                    <select class="form-input pack-slot-cat" style="padding: 7px 10px; font-size: 13px;" required>
-                        ${catOptions}
-                    </select>
+                <div style="display: grid; grid-template-columns: 2fr 1fr 2fr 36px; gap: 10px; align-items: center;">
+                    <div>
+                        <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">CATEGORY</label>
+                        <select class="form-input pack-slot-cat" style="padding: 7px 10px; font-size: 13px;" onchange="renderPackSlotProducts('${rowId}', this.value, [])" required>
+                            ${catOptions}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">QUANTITY</label>
+                        <input type="number" min="1" max="20" value="${qty}" class="form-input pack-slot-qty" style="padding: 7px 10px; font-size: 13px;" required>
+                    </div>
+                    <div>
+                        <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">SLOT TITLE / INSTRUCTION</label>
+                        <input type="text" value="${escapeHtml(slotName)}" placeholder="e.g. Choose 1 Burger" class="form-input pack-slot-name" style="padding: 7px 10px; font-size: 13px;">
+                    </div>
+                    <div style="display: flex; align-items: flex-end; padding-top: 18px;">
+                        <button type="button" onclick="document.getElementById('${rowId}').remove()" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; width: 32px; height: 32px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Remove this category slot">
+                            🗑️
+                        </button>
+                    </div>
                 </div>
-                <div>
-                    <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">QUANTITY</label>
-                    <input type="number" min="1" max="20" value="${qty}" class="form-input pack-slot-qty" style="padding: 7px 10px; font-size: 13px;" required>
-                </div>
-                <div>
-                    <label style="font-size: 11px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px;">SLOT TITLE / INSTRUCTION</label>
-                    <input type="text" value="${escapeHtml(slotName)}" placeholder="e.g. Choose 1 Burger" class="form-input pack-slot-name" style="padding: 7px 10px; font-size: 13px;">
-                </div>
-                <div style="display: flex; align-items: flex-end; padding-top: 18px;">
-                    <button type="button" onclick="document.getElementById('${rowId}').remove()" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; width: 32px; height: 32px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Remove this category slot">
-                        🗑️
-                    </button>
+                <div class="pack-slot-products-wrap" style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(255,255,255,0.08); display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                        <span style="font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Allowed Items (leave all checked to allow entire category)</span>
+                        <div style="display: flex; gap: 6px;">
+                            <button type="button" onclick="togglePackSlotProducts('${rowId}', true)" style="background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); color: #10b981; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 5px; cursor: pointer;">Select All</button>
+                            <button type="button" onclick="togglePackSlotProducts('${rowId}', false)" style="background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 5px; cursor: pointer;">Clear</button>
+                        </div>
+                    </div>
+                    <div class="pack-slot-products-list" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
                 </div>
             `;
 
             container.appendChild(rowDiv);
+            if (selectedCatId) {
+                renderPackSlotProducts(rowId, selectedCatId, allowedIds);
+            }
+        }
+
+        function renderPackSlotProducts(rowId, catId, selectedIds) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            const wrap = row.querySelector('.pack-slot-products-wrap');
+            const list = row.querySelector('.pack-slot-products-list');
+            if (!wrap || !list) return;
+
+            const cid = parseInt(catId || 0, 10);
+            if (!cid) {
+                wrap.style.display = 'none';
+                list.innerHTML = '';
+                return;
+            }
+
+            const prods = adminProductsList.filter(p => p.category_id === cid);
+            if (prods.length === 0) {
+                wrap.style.display = 'block';
+                list.innerHTML = '<span style="font-size: 12px; color: var(--text-muted); font-style: italic;">No items found in this category.</span>';
+                return;
+            }
+
+            const hasFilter = Array.isArray(selectedIds) && selectedIds.length > 0;
+            wrap.style.display = 'block';
+            list.innerHTML = prods.map(p => {
+                const checked = !hasFilter || selectedIds.includes(p.id) ? 'checked' : '';
+                return `
+                    <label style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.03); font-size: 12px; cursor: pointer;">
+                        <input type="checkbox" class="pack-slot-prod-cb" value="${p.id}" ${checked} style="accent-color: #6366f1; cursor: pointer;">
+                        <span>${escapeHtml(p.name)}</span>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        function togglePackSlotProducts(rowId, checkAll) {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            row.querySelectorAll('.pack-slot-prod-cb').forEach(cb => { cb.checked = !!checkAll; });
         }
 
         function savePackAdmin(e) {
@@ -4984,10 +5059,16 @@
                     return;
                 }
 
+                const allCbs = Array.from(row.querySelectorAll('.pack-slot-prod-cb'));
+                const checkedIds = allCbs.filter(cb => cb.checked).map(cb => parseInt(cb.value, 10)).filter(v => v > 0);
+                // Empty array means allow all items in category (if all checked or none checked)
+                const allowedIds = (allCbs.length > 0 && checkedIds.length > 0 && checkedIds.length < allCbs.length) ? checkedIds : [];
+
                 slots.push({
                     category_id: catId,
                     quantity: qty,
-                    slot_name: slotName
+                    slot_name: slotName,
+                    allowed_product_ids: allowedIds
                 });
             }
 
